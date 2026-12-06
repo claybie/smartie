@@ -192,11 +192,7 @@ fn git(p: &Package, user: Option<UserPriv>) -> Result<ResultState, String> {
     }
     let commit = value(p, "EGIT_COMMIT");
     if valid_oid(commit) {
-        return Ok(if old.eq_ignore_ascii_case(commit) {
-            ResultState::Pinned
-        } else {
-            ResultState::Changed(format!("{old} -> configured commit {commit}"))
-        });
+        return Ok(ResultState::Pinned);
     }
     let reference = if commit.is_empty() {
         let branch = value(p, "EGIT_BRANCH");
@@ -611,6 +607,22 @@ mod tests {
             "https://other.test/owner/project",
         ] {
             assert_eq!(github_page(uri), None);
+        }
+    }
+
+    #[test]
+    fn git_fixed_commit_is_pinned_even_when_installed_revision_differs() {
+        for (installed, configured) in [
+            ("a".repeat(40), "a".repeat(40)),
+            ("a".repeat(40), "b".repeat(40)),
+            ("a".repeat(64), "b".repeat(64)),
+        ] {
+            let p = pkg(&[
+                ("EGIT_VERSION", &installed),
+                ("EGIT_COMMIT", &configured),
+                ("EGIT_REPO_URI", "/nonexistent"),
+            ]);
+            assert!(matches!(git(&p, None).unwrap(), ResultState::Pinned));
         }
     }
 
