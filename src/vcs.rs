@@ -191,7 +191,10 @@ fn git(p: &Package, user: Option<UserPriv>) -> Result<ResultState, String> {
         return Ok(ResultState::Pinned);
     }
     let commit = value(p, "EGIT_COMMIT");
-    if valid_oid(commit) {
+    if valid_oid(commit)
+        || commit.starts_with("refs/tags/")
+        || (!commit.is_empty() && commit != "HEAD" && !commit.starts_with("refs/"))
+    {
         return Ok(ResultState::Pinned);
     }
     let reference = if commit.is_empty() {
@@ -201,10 +204,8 @@ fn git(p: &Package, user: Option<UserPriv>) -> Result<ResultState, String> {
         } else {
             format!("refs/heads/{branch}")
         }
-    } else if commit == "HEAD" || commit.starts_with("refs/") {
-        commit.to_string()
     } else {
-        format!("refs/tags/{commit}")
+        commit.to_string()
     };
     if reference.chars().any(char::is_whitespace) || reference.starts_with('-') {
         return Err("invalid Git ref".into());
@@ -611,11 +612,13 @@ mod tests {
     }
 
     #[test]
-    fn git_fixed_commit_is_pinned_even_when_installed_revision_differs() {
+    fn git_fixed_revisions_are_pinned_even_when_installed_revision_differs() {
         for (installed, configured) in [
             ("a".repeat(40), "a".repeat(40)),
             ("a".repeat(40), "b".repeat(40)),
             ("a".repeat(64), "b".repeat(64)),
+            ("a".repeat(40), "cachyos-11.0-20261204-native".into()),
+            ("a".repeat(40), "refs/tags/v1".into()),
         ] {
             let p = pkg(&[
                 ("EGIT_VERSION", &installed),
@@ -645,7 +648,11 @@ mod tests {
         ]);
         assert!(matches!(git(&p, None).unwrap(), ResultState::Changed(_)));
         p.env.insert("EGIT_COMMIT".into(), "v1".into());
-        assert!(matches!(git(&p, None).unwrap(), ResultState::Unchanged));
+        assert!(matches!(git(&p, None).unwrap(), ResultState::Pinned));
+        p.env.insert("EGIT_COMMIT".into(), "refs/heads/main".into());
+        assert!(matches!(git(&p, None).unwrap(), ResultState::Changed(_)));
+        p.env.insert("EGIT_COMMIT".into(), "HEAD".into());
+        assert!(matches!(git(&p, None).unwrap(), ResultState::Changed(_)));
         p.env.insert("EGIT_COMMIT".into(), old.clone());
         assert!(matches!(git(&p, None).unwrap(), ResultState::Pinned));
     }
