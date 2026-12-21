@@ -217,6 +217,15 @@ fn check_packages(discovery: &Discovery, jobs: usize, colors: bool) -> Checked {
                     );
                 }
                 Ok(vcs::ResultState::Pinned) => {}
+                Ok(vcs::ResultState::Uncheckable(reason)) => {
+                    eprintln!(
+                        "{} {} [{backend}]: cannot check; skipping: {}",
+                        color("!!!", "31", colors),
+                        p.cpv,
+                        redact_error(p, &reason)
+                    );
+                    incomplete = true;
+                }
                 Ok(vcs::ResultState::Unavailable(reason)) => {
                     eprintln!(
                         "{} {} [{backend}]: remote not found or inaccessible; skipping: {}",
@@ -639,5 +648,32 @@ mod tests {
             standalone_options(&[]).unwrap().jobs,
             std::thread::available_parallelism().unwrap().get()
         );
+    }
+
+    #[test]
+    fn git_checkout_without_default_remote_is_not_offered() {
+        let package = Package {
+            cpv: "app-test/falcond-2.0.14".into(),
+            cp: "app-test/falcond".into(),
+            version_atom: "~app-test/falcond-2.0.14".into(),
+            slot: "0".into(),
+            repository: "test".into(),
+            vcs: vec!["git-r3".into()],
+            env: HashMap::from([
+                ("EGIT_VERSION".into(), "a".repeat(40)),
+                ("EGIT_REPO_URI".into(), String::new()),
+            ]),
+            error: String::new(),
+            rebuild_error: String::new(),
+        };
+        let discovery = Discovery {
+            packages: vec![package],
+            errors: vec![],
+            default_options: vec![],
+            userpriv: None,
+        };
+        let checked = check_packages(&discovery, 1, false);
+        assert!(checked.updates.is_empty());
+        assert!(checked.incomplete);
     }
 }

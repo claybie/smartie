@@ -18,6 +18,7 @@ pub enum ResultState {
     Changed(String),
     Pinned,
     Unavailable(String),
+    Uncheckable(String),
 }
 
 fn value<'a>(p: &'a Package, key: &str) -> &'a str {
@@ -209,6 +210,15 @@ fn git(p: &Package, user: Option<UserPriv>) -> Result<ResultState, String> {
     };
     if reference.chars().any(char::is_whitespace) || reference.starts_with('-') {
         return Err("invalid Git ref".into());
+    }
+    if value(p, "EGIT_REPO_URI")
+        .split_whitespace()
+        .next()
+        .is_none()
+    {
+        return Ok(ResultState::Uncheckable(
+            "missing EGIT_REPO_URI; custom Git checkouts cannot be tracked".into(),
+        ));
     }
     let uris: Vec<_> = required(p, "EGIT_REPO_URI")?.split_whitespace().collect();
     if uris.is_empty()
@@ -608,6 +618,17 @@ mod tests {
             "https://other.test/owner/project",
         ] {
             assert_eq!(github_page(uri), None);
+        }
+    }
+
+    #[test]
+    fn git_checkout_without_default_remote_is_uncheckable() {
+        for uri in ["", "  "] {
+            let p = pkg(&[("EGIT_VERSION", &"a".repeat(40)), ("EGIT_REPO_URI", uri)]);
+            assert!(matches!(
+                git(&p, None).unwrap(),
+                ResultState::Uncheckable(_)
+            ));
         }
     }
 
